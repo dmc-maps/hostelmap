@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoHo Conway – Regional Map</title>
+
+  <!-- Leaflet -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+  <!-- Outdoor-flavored type: Barlow (condensed, trail-app feel) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&family=Barlow+Condensed:wght@600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ── Reset & base ── */
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --bg:        #111418;   /* near-black canvas */
+      --surface:   #1c2128;   /* card / panel surface */
+      --surface2:  #252c36;   /* raised element */
+      --border:    #2e3a47;   /* subtle divider */
+      --text:      #e8ecf0;   /* primary text */
+      --text-muted:#8b9eb0;   /* secondary text */
+      --amber:     #f0a500;   /* hostel accent */
+      --green:     #4caf82;   /* activity accent */
+      --teal:      #5bc8c8;   /* culture accent */
+      --font:      'Barlow', system-ui, sans-serif;
+      --font-cond: 'Barlow Condensed', system-ui, sans-serif;
+    }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ── Full-viewport map ── */
+    #map {
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* ── Top-left wordmark ── */
+    #wordmark {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      z-index: 900;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      pointer-events: none;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.5);
+    }
+    #wordmark svg { width: 22px; height: 22px; flex-shrink: 0; }
+    #wordmark-text {
+      line-height: 1.15;
+    }
+    #wordmark-text .name {
+      font-family: var(--font-cond);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: var(--text);
+      text-transform: uppercase;
+    }
+    #wordmark-text .tagline {
+      font-size: 10px;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    /* ── Layer toggles (top-right) ── */
+    #layer-controls {
+      position: fixed;
+      top: 16px;
+      right: 16px;
+      z-index: 900;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .toggle-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-family: var(--font-cond);
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--text);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+      user-select: none;
+      white-space: nowrap;
+    }
+    .toggle-btn:hover { background: var(--surface2); }
+
+    /* "off" state: dim the button and desaturate the icon dot */
+    .toggle-btn.off {
+      opacity: 0.45;
+    }
+    .toggle-btn.off .btn-dot { filter: saturate(0); }
+
+    .btn-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      flex-shrink: 0;
+      transition: filter 0.15s;
+    }
+    .btn-icon { width: 18px; height: 18px; flex-shrink: 0; }
+
+    /* ── Leaflet popup dark-card override ── */
+    .leaflet-popup-content-wrapper {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border-radius: 10px !important;
+      border: 1px solid var(--border) !important;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.6) !important;
+      padding: 0 !important;
+      overflow: hidden;
+      min-width: 220px;
+    }
+    .leaflet-popup-content {
+      margin: 0 !important;
+      width: 100% !important;
+    }
+    .leaflet-popup-tip-container { display: none; } /* hide default tip */
+    .leaflet-popup-close-button {
+      color: var(--text-muted) !important;
+      top: 10px !important;
+      right: 10px !important;
+      font-size: 18px !important;
+      z-index: 10;
+    }
+    .leaflet-popup-close-button:hover { color: var(--text) !important; }
+
+    /* ── Popup card internals ── */
+    .popup-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .popup-header-icon { width: 20px; height: 20px; flex-shrink: 0; }
+    .popup-category {
+      font-family: var(--font-cond);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      opacity: 0.7;
+    }
+    .popup-name {
+      font-size: 15px;
+      font-weight: 700;
+      line-height: 1.2;
+      padding: 8px 14px 4px;
+    }
+    .popup-fields {
+      padding: 4px 14px 12px;
+    }
+    .popup-row {
+      display: flex;
+      gap: 6px;
+      padding: 3px 0;
+      font-size: 12px;
+      border-bottom: 1px solid rgba(255,255,255,0.05);
+      align-items: baseline;
+    }
+    .popup-row:last-child { border-bottom: none; }
+    .popup-row-label {
+      color: var(--text-muted);
+      text-transform: capitalize;
+      flex-shrink: 0;
+      min-width: 70px;
+      font-size: 11px;
+    }
+    .popup-row-value { color: var(--text); word-break: break-word; }
+    .popup-row-value a {
+      color: var(--amber);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .popup-row-value a:hover { text-decoration: underline; }
+
+    /* ── Error banner ── */
+    #error-banner {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      background: #c0392b;
+      color: white;
+      padding: 10px 16px;
+      font-size: 13px;
+      z-index: 9999;
+      display: none;
+      font-family: var(--font);
+    }
+
+    /* ── Leaflet zoom controls dark-style ── */
+    .leaflet-bar a {
+      background: var(--surface) !important;
+      color: var(--text) !important;
+      border-color: var(--border) !important;
+    }
+    .leaflet-bar a:hover { background: var(--surface2) !important; }
+  </style>
+</head>
+<body>
+
+<!-- Error display -->
+<div id="error-banner"></div>
+
+<!-- Wordmark / brand panel -->
+<div id="wordmark">
+  <!-- Mountain peak logo mark -->
+  <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+    <path d="M2 20 L8 8 L12 14 L16 6 L22 20 Z" fill="#4caf82" opacity="0.9"/>
+    <path d="M14 20 L16 6 L22 20 Z" fill="#f0a500" opacity="0.7"/>
+  </svg>
+  <div id="wordmark-text">
+    <div class="name">CoHo Conway</div>
+    <div class="tagline">White Mountains · NH</div>
+  </div>
+</div>
+
+<!-- Layer toggle controls -->
+<div id="layer-controls">
+  <button class="toggle-btn" id="toggle-hostels" data-layer="hostels">
+    <!-- Tent icon -->
+    <svg class="btn-icon" viewBox="0 0 24 24" fill="none">
+      <path d="M12 3 L2 20 H22 Z" stroke="#f0a500" stroke-width="1.8" stroke-linejoin="round" fill="rgba(240,165,0,0.12)"/>
+      <path d="M12 3 L8 20 M12 3 L16 20" stroke="#f0a500" stroke-width="1.2" opacity="0.6"/>
+      <path d="M9 20 Q12 15 15 20" stroke="#f0a500" stroke-width="1.5" fill="rgba(240,165,0,0.2)"/>
+    </svg>
+    <span class="btn-dot" style="background:#f0a500"></span>
+    Hostels
+  </button>
+
+  <button class="toggle-btn" id="toggle-activities" data-layer="activities">
+    <!-- Trail / boot print icon -->
+    <svg class="btn-icon" viewBox="0 0 24 24" fill="none">
+      <path d="M3 20 L9 7 L14 13 L18 4 L21 20" stroke="#4caf82" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+      <circle cx="9" cy="7" r="1.5" fill="#4caf82"/>
+      <circle cx="18" cy="4" r="1.5" fill="#4caf82"/>
+    </svg>
+    <span class="btn-dot" style="background:#4caf82"></span>
+    Activities
+  </button>
+
+  <button class="toggle-btn" id="toggle-culture" data-layer="culture">
+    <!-- Fork & knife icon -->
+    <svg class="btn-icon" viewBox="0 0 24 24" fill="none">
+      <path d="M8 3 L8 9 Q8 12 11 12 L11 21" stroke="#5bc8c8" stroke-width="1.8" stroke-linecap="round"/>
+      <path d="M6 3 L6 7 M10 3 L10 7 M6 7 Q6 9 8 9 Q10 9 10 7" stroke="#5bc8c8" stroke-width="1.5" stroke-linecap="round"/>
+      <path d="M16 3 Q19 3 19 7 Q19 10 16 11 L16 21" stroke="#5bc8c8" stroke-width="1.8" stroke-linecap="round"/>
+    </svg>
+    <span class="btn-dot" style="background:#5bc8c8"></span>
+    Culture
+  </button>
+</div>
+
+<!-- Leaflet map container -->
+<div id="map"></div>
+
+<script>
+  /* ── Config ── */
+  const SUPABASE_URL     = 'https://kduzleaqkagqwtlhcloc.supabase.co';
+  const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImtkdXpsZWFxa2FncXd0bGhjbG9jIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzAwODEyMjUsImV4cCI6MjA4NTY1NzIyNX0.Gr_BwcDFo7vQEQMW0AvRi51AnZOLFWsOlMkxb52nVDA';
+
+  /* ── Per-layer config: accent color, label, SVG icon path data ── */
+  const LAYERS = {
+    hostels: {
+      color: '#f0a500',
+      label: 'Hostel',
+      /* Tent outline */
+      iconSvg: `<path d="M12 3 L2 20 H22 Z" stroke="#f0a500" stroke-width="2" stroke-linejoin="round" fill="rgba(240,165,0,0.15)"/>
+                <path d="M9 20 Q12 15.5 15 20" stroke="#f0a500" stroke-width="1.8" fill="rgba(240,165,0,0.25)"/>`
+    },
+    activities: {
+      color: '#4caf82',
+      label: 'Activity',
+      /* Mountain peaks */
+      iconSvg: `<path d="M3 20 L9 8 L14 14 L18 5 L23 20" stroke="#4caf82" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+                <circle cx="9"  cy="8" r="1.8" fill="#4caf82"/>
+                <circle cx="18" cy="5" r="1.8" fill="#4caf82"/>`
+    },
+    culture: {
+      color: '#5bc8c8',
+      label: 'Culture',
+      /* Fork & knife */
+      iconSvg: `<path d="M8 3 L8 9 Q8 12 11 12 L11 21" stroke="#5bc8c8" stroke-width="2" stroke-linecap="round"/>
+                <path d="M6 3 L6 7 M10 3 L10 7 M6 7 Q6 9.5 8 9.5 Q10 9.5 10 7" stroke="#5bc8c8" stroke-width="1.6" stroke-linecap="round"/>
+                <path d="M16 3 Q20 3 20 7.5 Q20 10.5 16 11.5 L16 21" stroke="#5bc8c8" stroke-width="2" stroke-linecap="round"/>`
+    }
+  };
+
+  /* ── Map init: center on Conway, NH ── */
+  const map = L.map('map', { zoomControl: true }).setView([44.05, -71.13], 11);
+
+  /* OpenTopoMap — open source, topo contours, green forest + tan terrain = national park feel */
+  L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {
+    attribution: 'Map data: &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, <a href="http://viewfinderpanoramas.org">SRTM</a> | Map style: &copy; <a href="https://opentopomap.org">OpenTopoMap</a> (<a href="https://creativecommons.org/licenses/by-sa/3.0/">CC-BY-SA</a>)',
+    subdomains: 'abc',
+    maxZoom: 17
+  }).addTo(map);
+
+  /* ── LayerGroups — one per table, so we can toggle visibility ── */
+  const layerGroups = {
+    hostels:    L.layerGroup().addTo(map),
+    activities: L.layerGroup().addTo(map),
+    culture:    L.layerGroup().addTo(map)
+  };
+
+  /* ── Custom map-pin SVG icon for each layer ── */
+  function makeIcon(tableKey) {
+    const { color, iconSvg } = LAYERS[tableKey];
+    // Teardrop pin shape; icon drawn inside
+    const pin = `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 40" width="32" height="40">
+        <!-- Pin body -->
+        <path d="M16 2 C8.3 2 2 8.3 2 16 C2 26 16 38 16 38 C16 38 30 26 30 16 C30 8.3 23.7 2 16 2 Z"
+              fill="${color}" opacity="0.92"/>
+        <!-- Pin inner circle for icon -->
+        <circle cx="16" cy="16" r="10" fill="rgba(0,0,0,0.35)"/>
+        <!-- Category icon, scaled to 20×20 centered at (6,6) -->
+        <g transform="translate(4,4) scale(0.83)">
+          <svg viewBox="0 0 24 24" width="24" height="24" fill="none">
+            ${iconSvg}
+          </svg>
+        </g>
+      </svg>`;
+
+    return L.divIcon({
+      className: '',
+      html: pin,
+      iconSize:   [32, 40],
+      iconAnchor: [16, 40],   /* tip of pin at the coordinate */
+      popupAnchor:[0, -42]
+    });
+  }
+
+  /* ── Popup HTML builder ── */
+  function buildPopup(props, tableKey) {
+    const { color, label, iconSvg } = LAYERS[tableKey];
+
+    /* Pull out the name field (try common keys) */
+    const nameKey = ['name', 'title', 'hostel_name', 'place_name'].find(k => props[k]);
+    const name    = nameKey ? props[nameKey] : null;
+
+    /* Build rows — skip id, geometry, and the name we already showed */
+    const rows = Object.entries(props)
+      .filter(([k, v]) => v && k !== nameKey && !['id'].includes(k))
+      .map(([k, v]) => {
+        const fieldLabel = k.replace(/_/g, ' ');
+        let valueHtml;
+        if (typeof v === 'string' && v.match(/^https?:\/\//)) {
+          valueHtml = `<a href="${v}" target="_blank" rel="noopener">Visit →</a>`;
+        } else {
+          valueHtml = String(v);
+        }
+        return `<div class="popup-row">
+                  <span class="popup-row-label">${fieldLabel}</span>
+                  <span class="popup-row-value">${valueHtml}</span>
+                </div>`;
+      });
+
+    return `
+      <div>
+        <!-- Colored header strip -->
+        <div class="popup-header">
+          <svg class="popup-header-icon" viewBox="0 0 24 24" fill="none">${iconSvg}</svg>
+          <span class="popup-category" style="color:${color}">${label}</span>
+        </div>
+        ${name ? `<div class="popup-name">${name}</div>` : ''}
+        ${rows.length ? `<div class="popup-fields">${rows.join('')}</div>` : ''}
+      </div>`;
+  }
+
+  /* ── Fetch one table from Supabase and add markers to its LayerGroup ── */
+  async function loadTable(tableKey) {
+    const url = `${SUPABASE_URL}/rest/v1/${tableKey}?select=*`;
+    const res = await fetch(url, {
+      headers: {
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+      }
+    });
+
+    if (!res.ok) throw new Error(`"${tableKey}": ${res.status} ${res.statusText}`);
+
+    const rows = await res.json();
+    if (!Array.isArray(rows) || rows.length === 0) {
+      console.warn(`Table "${tableKey}" returned no rows.`);
+      return;
+    }
+
+    /* Detect geometry column (PostGIS returns as GeoJSON object or string) */
+    const geomKey = Object.keys(rows[0]).find(k =>
+      ['geometry', 'geom', 'the_geom', 'location'].includes(k)
+    );
+    if (!geomKey) { console.warn(`No geometry column in "${tableKey}"`); return; }
+
+    const group = layerGroups[tableKey];
+
+    rows.forEach(row => {
+      let geom = row[geomKey];
+      if (!geom) return;
+      if (typeof geom === 'string') { try { geom = JSON.parse(geom); } catch { return; } }
+      if (geom.type !== 'Point') return;
+
+      const [lng, lat] = geom.coordinates;
+      const props = Object.fromEntries(Object.entries(row).filter(([k]) => k !== geomKey));
+
+      L.marker([lat, lng], { icon: makeIcon(tableKey) })
+        .bindPopup(buildPopup(props, tableKey), { maxWidth: 300, className: '' })
+        .addTo(group);
+    });
+
+    console.log(`✓ ${rows.length} rows from "${tableKey}"`);
+  }
+
+  /* ── Layer toggle buttons ── */
+  document.querySelectorAll('.toggle-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const key = btn.dataset.layer;
+      const group = layerGroups[key];
+
+      if (map.hasLayer(group)) {
+        map.removeLayer(group);
+        btn.classList.add('off');
+      } else {
+        map.addLayer(group);
+        btn.classList.remove('off');
+      }
+    });
+  });
+
+  /* ── Error display ── */
+  function showError(msg) {
+    const el = document.getElementById('error-banner');
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  /* ── Load all tables ── */
+  Promise.all([
+    loadTable('hostels'),
+    loadTable('activities'),
+    loadTable('culture')
+  ]).catch(err => {
+    showError('Map data error: ' + err.message);
+    console.error(err);
+  });
+</script>
+</body>
+</html>
